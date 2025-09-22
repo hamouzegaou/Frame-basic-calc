@@ -1,0 +1,156 @@
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.pow
+
+// Data class for metal shapes
+data class MetalShape(
+    val id: Int,
+    val name: String,
+    val type: String,
+    val areaFormula: (Double, Double) -> Double, // Simplified: takes 2 dimensions
+    val density: Double // kg/m³ for metric
+)
+
+// Data class for saved project entries
+data class ProjectEntry(val shapeName: String, val weight: Double, val price: Double, val unit: String)
+
+// Unit conversion constants
+const val MM_TO_INCH = 0.0393701
+const val KG_TO_LB = 2.20462
+const val METRIC_DENSITY_STEEL = 7850.0 // kg/m³
+const val IMPERIAL_DENSITY_STEEL = METRIC_DENSITY_STEEL * 0.062428 // lb/ft³
+
+// Sample shape database (expanded)
+val shapes = listOf(
+    MetalShape(1, "I-Beam", "Beam", { flangeWidth, webHeight -> (2 * flangeWidth * 10.0 + (webHeight - 20.0) * 5.0) }, METRIC_DENSITY_STEEL), // Simplified area in mm²
+    MetalShape(2, "Round Pipe", "Pipe", { diameter, thickness -> PI * diameter * thickness }, METRIC_DENSITY_STEEL),
+    MetalShape(3, "Angle Iron", "Angle", { legLength, thickness -> 2 * legLength * thickness }, METRIC_DENSITY_STEEL),
+    MetalShape(4, "Channel", "Channel", { flangeWidth, webHeight -> (2 * flangeWidth * 8.0 + webHeight * 6.0) }, METRIC_DENSITY_STEEL)
+)
+
+// Function to calculate weight
+fun calculateWeight(length: Double, width: Double, height: Double, shape: MetalShape, isMetric: Boolean): Pair<Double, String> {
+    val area = shape.areaFormula(width, height)
+    val volume = if (isMetric) area * length / 1_000_000 else area * length / 1728 // m³ or ft³
+    val density = if (isMetric) shape.density else shape.density * 0.062428
+    val weight = volume * density
+    val unit = if (isMetric) "kg" else "lb"
+    return Pair(weight, unit)
+}
+
+// Function to calculate price
+fun calculatePrice(weight: Double, pricePerUnit: Double, isMetric: Boolean): Double {
+    return weight * pricePerUnit // pricePerUnit in $/kg or $/lb
+}
+
+// Function to calculate beam deflection (simplified)
+fun calculateBeamDeflection(length: Double, load: Double, isMetric: Boolean): Double {
+    // Simplified: δ = (5wL^4)/(384EI), assuming E=200 GPa (steel), I=generic
+    val E = if (isMetric) 200_000.0 else 29_000_000.0 // MPa or psi
+    val I = 1_000_000.0 // mm^4 (generic)
+    val L = if (isMetric) length / 1000 else length / 12 // m or ft
+    val w = if (isMetric) load else load * 4.44822 // N or lb
+    return (5 * w * L.pow(4)) / (384 * E * I) // mm or in
+}
+
+// Function to convert inputs to metric
+fun convertToMetric(length: Double, width: Double, height: Double, isMetric: Boolean): Triple<Double, Double, Double> {
+    return if (isMetric) Triple(length, width, height)
+    else Triple(length / MM_TO_INCH, width / MM_TO_INCH, height / MM_TO_INCH)
+}
+
+// Function to search shapes
+fun searchShapes(query: String): List<MetalShape> {
+    return shapes.filter { it.type.equals(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true) }
+}
+
+// Function to save project to file
+fun saveProject(entries: List<ProjectEntry>) {
+    val content = entries.joinToString("\n") { "Shape: ${it.shapeName}, Weight: ${"%.2f".format(it.weight)} ${it.unit}, Price: ${"%.2f".format(it.price)}" }
+    File("projects.txt").writeText(content)
+    println("Project saved to projects.txt")
+}
+
+fun main() {
+    println("Welcome to Steelyard Clone: Metal & Steel Weight Calculator")
+    val projectEntries = mutableListOf<ProjectEntry>()
+
+    while (true) {
+        println("\nOptions: 1) Calculate Weight & Price 2) Search Shapes 3) Calculate Beam Deflection 4) Save Project 5) Exit")
+        print("Choose an option (1-5): ")
+        when (readLine()?.toIntOrNull()) {
+            1 -> {
+                // Select shape
+                println("\nAvailable shapes: ${shapes.joinToString { it.name }}")
+                print("Enter shape name (e.g., I-Beam, Round Pipe): ")
+                val shapeName = readLine() ?: ""
+                val shape = shapes.find { it.name.equals(shapeName, ignoreCase = true) }
+                if (shape == null) {
+                    println("Shape not found!")
+                    continue
+                }
+
+                // Select unit system
+                print("Metric (m) or Imperial (i)? ")
+                val isMetric = readLine()?.lowercase() == "m"
+
+                // Input dimensions
+                print("Enter length (${if (isMetric) "mm" else "in"}): ")
+                val length = readLine()?.toDoubleOrNull() ?: 0.0
+                print("Enter width/diameter (${if (isMetric) "mm" else "in"}): ")
+                val width = readLine()?.toDoubleOrNull() ?: 0.0
+                print("Enter height/thickness (${if (isMetric) "mm" else "in"}): ")
+                val height = readLine()?.toDoubleOrNull() ?: 0.0
+
+                // Input price
+                print("Enter price per unit (${if (isMetric) "$/kg" else "$/lb"}): ")
+                val pricePerUnit = readLine()?.toDoubleOrNull() ?: 0.0
+
+                // Convert to metric for calculations
+                val (metricLength, metricWidth, metricHeight) = convertToMetric(length, width, height, isMetric)
+
+                // Calculate and display
+                val (weight, unit) = calculateWeight(metricLength, metricWidth, metricHeight, shape, isMetric)
+                val price = calculatePrice(weight, pricePerUnit, isMetric)
+                println("Weight of ${shape.name}: ${"%.2f".format(weight)} $unit")
+                println("Price: ${"%.2f".format(price)} USD")
+
+                // Add to project
+                projectEntries.add(ProjectEntry(shape.name, weight, price, unit))
+                println("Added to project.")
+            }
+            2 -> {
+                print("Enter shape type or name (e.g., Beam, Pipe): ")
+                val query = readLine() ?: ""
+                val results = searchShapes(query)
+                if (results.isEmpty()) {
+                    println("No shapes found!")
+                } else {
+                    println("Found shapes: ${results.joinToString { it.name }}")
+                }
+            }
+            3 -> {
+                print("Metric (m) or Imperial (i)? ")
+                val isMetric = readLine()?.lowercase() == "m"
+                print("Enter beam length (${if (isMetric) "mm" else "in"}): ")
+                val length = readLine()?.toDoubleOrNull() ?: 0.0
+                print("Enter load (${if (isMetric) "N" else "lb"}): ")
+                val load = readLine()?.toDoubleOrNull() ?: 0.0
+                val deflection = calculateBeamDeflection(length, load, isMetric)
+                println("Beam deflection: ${"%.4f".format(deflection)} ${if (isMetric) "mm" else "in"}")
+            }
+            4 -> {
+                if (projectEntries.isEmpty()) {
+                    println("No calculations to save!")
+                } else {
+                    saveProject(projectEntries)
+                }
+            }
+            5 -> {
+                println("Goodbye!")
+                break
+            }
+            else -> println("Invalid option!")
+        }
+    }
+}
